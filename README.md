@@ -1,2 +1,10 @@
-# executive-report-online
-Executive MBR/QBR reporting system - sanitized online edition (no confidential business data embedded)
+# 经营复盘系统 · 在线版（脱敏）
+
+在线入口：https://leo-131.github.io/executive-report-online/
+
+- v2.4.1 静态单文件应用，无需构建即可访问。
+- 在线版不内嵌任何真实 ToB 明细或客户名单，只包含演示底稿与数据源接入入口。
+- 上传的数据表 / API / 飞书同步数据仅在各自浏览器本地解析和保存，不会上传到本站。
+- 页面支持全部板块折叠展开、左侧导航收起为编号导轨；在线版文案明确显示「在线版 · 云端访问」。
+
+重新发布：在本机项目目录运行 `npm run build` 后执行 `node tools/deploy-github.mjs`。
