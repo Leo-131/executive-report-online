@@ -4080,10 +4080,15 @@ window.TOB_EDITION = "online";
   function childrenByLocal(el, name) { return Array.prototype.slice.call(el.childNodes || []).filter(function (n) { return n.nodeType === 1 && localName(n) === name; }); }
   async function inflateRaw(bytes) {
     if (typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持本地解压（DecompressionStream）。请使用新版 Chrome / Edge 上传 XLSX，或继续使用内置快照。');
-    var ds = new DecompressionStream('deflate-raw');
-    var stream = new Blob([bytes]).stream().pipeThrough(ds);
-    var out = await new Response(stream).arrayBuffer();
-    return new Uint8Array(out);
+    try {
+      var ds = new DecompressionStream('deflate-raw');
+      var stream = new Blob([bytes]).stream().pipeThrough(ds);
+      var out = await new Response(stream).arrayBuffer();
+      return new Uint8Array(out);
+    } catch (err) {
+      var detail = err && err.message ? err.message : String(err || '');
+      throw new Error('工作簿压缩数据解压失败' + (detail ? '（' + detail + '）' : '') + '。常见原因：文件尚未下载或云同步完成、文件已损坏、受密码保护或由非常规工具导出。请在 Excel / WPS 中重新另存为未加密的 .xlsx 后重试；也可以改用 CSV / JSON 或快照文件。');
+    }
   }
   function findEocd(u8, dv) {
     for (var i = u8.length - 22; i >= Math.max(0, u8.length - 22 - 65535); i--) {
@@ -4102,20 +4107,26 @@ window.TOB_EDITION = "online";
       var method = u16(dv, p + 10), csize = u32(dv, p + 20), usize = u32(dv, p + 24);
       var nameLen = u16(dv, p + 28), extraLen = u16(dv, p + 30), commentLen = u16(dv, p + 32), localOff = u32(dv, p + 42);
       var name = decodeUtf8(u8.subarray(p + 46, p + 46 + nameLen));
-      entries[name] = { method: method, csize: csize, usize: usize, localOff: localOff };
+      entries[name] = { method: method, flags: u16(dv, p + 8), csize: csize, usize: usize, localOff: localOff };
       p += 46 + nameLen + extraLen + commentLen;
     }
     var cache = {};
     async function readEntry(name) {
       if (cache[name]) return cache[name];
       var ent = entries[name]; if (!ent) return null;
+      if (ent.flags & 1) throw new Error('该 XLSX 工作簿已加密或受密码保护，浏览器无法读取。请在 Excel / WPS 中取消密码并另存为未加密的 .xlsx 后重试。');
       if (u32(dv, ent.localOff) !== 0x04034b50) throw new Error('工作簿 ZIP 条目损坏：' + name);
       var nl = u16(dv, ent.localOff + 26), el = u16(dv, ent.localOff + 28);
       var start = ent.localOff + 30 + nl + el, data = u8.subarray(start, start + ent.csize);
+      if (start + ent.csize > u8.length) throw new Error('工作簿数据不完整（条目「' + name + '」超出文件范围）。文件可能未下载或同步完成，请重新获取完整的 .xlsx 后再上传。');
       var raw;
       if (ent.method === 0) raw = data;
-      else if (ent.method === 8) raw = await inflateRaw(data);
+      else if (ent.method === 8) {
+        try { raw = await inflateRaw(data); }
+        catch (err) { throw new Error('无法读取工作簿内部文件「' + name + '」：' + (err && err.message ? err.message : String(err))); }
+      }
       else throw new Error('工作簿使用了不支持的压缩方式（' + ent.method + '）。');
+      if (ent.usize && raw.length !== ent.usize) throw new Error('工作簿数据校验失败（条目「' + name + '」大小不一致）。文件可能已损坏，请在 Excel / WPS 中重新另存为 .xlsx 后重试。');
       var text = decodeUtf8(raw); cache[name] = text; return text;
     }
     return { entries: entries, readEntry: readEntry };
@@ -5034,7 +5045,9 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
     if (!window.TOBAnalyzer) throw new Error('规则引擎尚未加载。');
     if (file.size > LIMIT_BYTES) throw new Error('文件超过 60 MB 上限，请拆分或另存为较小的 XLSX / CSV。');
     var name = file.name || '数据表';
-    var buf = await file.arrayBuffer();
+    var buf;
+    try { buf = await file.arrayBuffer(); }
+    catch (readErr) { throw new Error('无法读取本地文件「' + name + '」（' + (readErr && readErr.message ? readErr.message : String(readErr)) + '）。文件可能已移动、被占用或浏览器读取授权失效，请重新选择文件。'); }
     if (!buf.byteLength) throw new Error('文件为空：' + name);
     var u8 = new Uint8Array(buf);
     var isZip = u8.length > 4 && u8[0] === 0x50 && u8[1] === 0x4b && (u8[2] === 0x03 || u8[2] === 0x05 || u8[2] === 0x07);
