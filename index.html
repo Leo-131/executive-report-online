@@ -5102,6 +5102,7 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
     if (!url) throw new Error('请填写数据端口 URL。');
     var u; try { u = new URL(url); } catch (e) { throw new Error('数据端口 URL 格式无效。'); }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只支持 http / https 数据端口（不允许 file、javascript 等协议）。');
+    if (/(^|\.)(feishu\.cn|larksuite\.com)$/i.test(u.hostname)) throw new Error('这是飞书电子表格网页链接，不是 API 数据端口。请使用页面下方的「接入飞书 ToB 明细表」卡片（或顶部「同步飞书数据」按钮）：先在本机项目目录运行 npm run feishu:gateway 启动只读连接器，再在飞书卡片填写带 ?sheet=12RCEL 的链接并点击「同步飞书数据」。API 端口只接受直接返回 CSV / JSON / XLSX 的接口，不能直接读取飞书网页。');
     if (/(^|\/)html5(\/|$)|dform\.aspx/i.test(u.pathname)) throw new Error('该地址是 ERP 的 HTML5 表单 / 网页入口（例如金蝶 dform.aspx），不是返回数据的 API。请改用能直接返回 CSV / JSON / XLSX 的接口地址、导出表格后上传，或通过本机只读连接器接入 ERP 开放 API。');
     if (location.protocol === 'https:' && u.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname)) throw new Error('当前在线页面使用 HTTPS，浏览器会拦截对 HTTP 明文数据端口的请求（混合内容）。请改用 HTTPS 数据接口，或导出 XLSX / CSV 后上传，或通过本机只读连接器同步。');
     var method = String(cfg.method || 'GET').toUpperCase();
