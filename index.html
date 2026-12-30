@@ -4069,6 +4069,7 @@ window.TOB_EDITION = "online";
 (function () {
   function u16(dv, p) { return dv.getUint16(p, true); }
   function u32(dv, p) { return dv.getUint32(p, true); }
+  function u64(dv, p) { var v = dv.getBigUint64(p, true); if (v > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('工作簿包含超出浏览器安全范围的超大条目（ZIP64），请拆分后另存为标准 XLSX。'); return Number(v); }
   function decodeUtf8(bytes) { return new TextDecoder('utf-8').decode(bytes); }
   function parseXml(text) {
     var doc = new DOMParser().parseFromString(text, 'application/xml');
@@ -4099,14 +4100,37 @@ window.TOB_EDITION = "online";
   async function openZip(buffer) {
     var u8 = new Uint8Array(buffer), dv = new DataView(buffer);
     var e = findEocd(u8, dv); if (e < 0) throw new Error('无法识别该文件：不是有效的 XLSX 工作簿（ZIP 结构缺失）。请确认上传的是 .xlsx 文件而非 .xls / CSV。');
-    var count = u16(dv, e + 10), cdOffset = u32(dv, e + 16);
-    if (cdOffset === 0xffffffff) throw new Error('暂不支持 ZIP64 超大工作簿，请另存为标准 XLSX。');
+    var count = u16(dv, e + 10), cdSize = u32(dv, e + 12), cdOffset = u32(dv, e + 16);
+    if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+      var loc = e - 20;
+      if (loc < 0 || u32(dv, loc) !== 0x07064b50) throw new Error('工作簿缺少 ZIP64 目录定位记录，文件可能已损坏或未完整保存。请在 Excel / WPS 中重新另存为 .xlsx 后重试。');
+      var zoff = u64(dv, loc + 8);
+      if (zoff + 56 > u8.length || u32(dv, zoff) !== 0x06064b50) throw new Error('工作簿 ZIP64 目录头损坏，文件可能未完整保存。请在 Excel / WPS 中重新另存为 .xlsx 后重试。');
+      count = u64(dv, zoff + 32); cdSize = u64(dv, zoff + 40); cdOffset = u64(dv, zoff + 48);
+    }
+    if (count > 200000 || cdOffset + cdSize > u8.length) throw new Error('工作簿 ZIP 目录不完整或超出文件范围，文件可能未下载/同步完整。请重新获取完整的 .xlsx 后再上传。');
     var entries = {}; var p = cdOffset;
     for (var i = 0; i < count; i++) {
-      if (u32(dv, p) !== 0x02014b50) break;
+      if (p + 46 > u8.length || u32(dv, p) !== 0x02014b50) throw new Error('工作簿 ZIP 中央目录损坏，文件可能未完整保存。请在 Excel / WPS 中重新另存为 .xlsx 后重试。');
       var method = u16(dv, p + 10), csize = u32(dv, p + 20), usize = u32(dv, p + 24);
       var nameLen = u16(dv, p + 28), extraLen = u16(dv, p + 30), commentLen = u16(dv, p + 32), localOff = u32(dv, p + 42);
+      if (p + 46 + nameLen + extraLen + commentLen > u8.length) throw new Error('工作簿 ZIP 中央目录条目超出文件范围，文件可能未下载/同步完整。请重新获取完整的 .xlsx 后再上传。');
       var name = decodeUtf8(u8.subarray(p + 46, p + 46 + nameLen));
+      if (csize === 0xffffffff || usize === 0xffffffff || localOff === 0xffffffff) {
+        var exStart = p + 46 + nameLen, exEnd = exStart + extraLen, q = exStart, foundZip64 = false;
+        while (q + 4 <= exEnd) {
+          var hid = u16(dv, q), hsz = u16(dv, q + 2), hs = q + 4, he = hs + hsz;
+          if (he > exEnd) break;
+          if (hid === 0x0001) {
+            foundZip64 = true; var rp = hs;
+            if (usize === 0xffffffff) { if (rp + 8 > he) break; usize = u64(dv, rp); rp += 8; }
+            if (csize === 0xffffffff) { if (rp + 8 > he) break; csize = u64(dv, rp); rp += 8; }
+            if (localOff === 0xffffffff) { if (rp + 8 > he) break; localOff = u64(dv, rp); rp += 8; }
+          }
+          q = he;
+        }
+        if (!foundZip64 || csize === 0xffffffff || usize === 0xffffffff || localOff === 0xffffffff) throw new Error('工作簿 ZIP64 扩展信息损坏或不完整（条目「' + name + '」），请重新另存为 .xlsx 后重试。');
+      }
       entries[name] = { method: method, flags: u16(dv, p + 8), csize: csize, usize: usize, localOff: localOff };
       p += 46 + nameLen + extraLen + commentLen;
     }
@@ -4115,7 +4139,7 @@ window.TOB_EDITION = "online";
       if (cache[name]) return cache[name];
       var ent = entries[name]; if (!ent) return null;
       if (ent.flags & 1) throw new Error('该 XLSX 工作簿已加密或受密码保护，浏览器无法读取。请在 Excel / WPS 中取消密码并另存为未加密的 .xlsx 后重试。');
-      if (u32(dv, ent.localOff) !== 0x04034b50) throw new Error('工作簿 ZIP 条目损坏：' + name);
+      if (ent.localOff + 30 > u8.length || u32(dv, ent.localOff) !== 0x04034b50) throw new Error('工作簿 ZIP 条目损坏：' + name);
       var nl = u16(dv, ent.localOff + 26), el = u16(dv, ent.localOff + 28);
       var start = ent.localOff + 30 + nl + el, data = u8.subarray(start, start + ent.csize);
       if (start + ent.csize > u8.length) throw new Error('工作簿数据不完整（条目「' + name + '」超出文件范围）。文件可能未下载或同步完成，请重新获取完整的 .xlsx 后再上传。');
@@ -5078,6 +5102,8 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
     if (!url) throw new Error('请填写数据端口 URL。');
     var u; try { u = new URL(url); } catch (e) { throw new Error('数据端口 URL 格式无效。'); }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只支持 http / https 数据端口（不允许 file、javascript 等协议）。');
+    if (/(^|\/)html5(\/|$)|dform\.aspx/i.test(u.pathname)) throw new Error('该地址是 ERP 的 HTML5 表单 / 网页入口（例如金蝶 dform.aspx），不是返回数据的 API。请改用能直接返回 CSV / JSON / XLSX 的接口地址、导出表格后上传，或通过本机只读连接器接入 ERP 开放 API。');
+    if (location.protocol === 'https:' && u.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname)) throw new Error('当前在线页面使用 HTTPS，浏览器会拦截对 HTTP 明文数据端口的请求（混合内容）。请改用 HTTPS 数据接口，或导出 XLSX / CSV 后上传，或通过本机只读连接器同步。');
     var method = String(cfg.method || 'GET').toUpperCase();
     if (['GET', 'POST'].indexOf(method) === -1) throw new Error('请求方式仅支持 GET 或 POST。');
     return { name: String(cfg.name || '').trim() || u.hostname, url: url, method: method, headers: parseHeaders(cfg.headersText || cfg.headers || ''), body: method === 'POST' ? parseBody(cfg.bodyText !== undefined ? cfg.bodyText : cfg.body) : null, remember: !!cfg.remember, displayUrl: u.origin + u.pathname };
@@ -5106,6 +5132,9 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
       var buf = await res.arrayBuffer();
       if (buf.byteLength > LIMIT_BYTES) throw new Error('数据端口响应超过 60 MB 上限，请缩小时间范围或改用文件上传。');
       if (!buf.byteLength) throw new Error('数据端口返回了空响应。');
+      var ctype = String(res.headers.get('content-type') || '').toLowerCase();
+      var head = decodeText(new Uint8Array(buf), '').replace(/^\s+/, '').slice(0, 160).toLowerCase();
+      if (ctype.indexOf('text/html') !== -1 || head.indexOf('<!doctype html') === 0 || head.indexOf('<html') === 0) throw new Error('数据端口返回的是 HTML 网页，不是结构化数据。请填写能直接返回 CSV / JSON / XLSX 的 API 地址；ERP 网页（如金蝶 dform.aspx）需要改用开放 API、导出表格上传或本机只读连接器。');
       var fileName = valid.name + ' · ' + valid.displayUrl.replace(/^https?:\/\//, '');
       var data = await parseBuffer(buf, fileName, res.headers.get('content-type') || '');
       if (data && data.meta) { data.meta.sourceFile = fileName; data.meta.ingestChannel = 'api'; data.meta.endpoint = valid.displayUrl; }
