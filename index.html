@@ -4937,7 +4937,13 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
   function feishuMatrixWorkbook(payload) {
     if (!payload || !Array.isArray(payload.matrix) || !payload.matrix.length) throw new Error('飞书连接器返回的明细为空。');
     var actualName = (payload.meta && payload.meta.sheetName) || '';
-    var detailName = actualName.indexOf('数据明细底表') !== -1 ? actualName : '2026数据明细底表';
+    if (actualName && actualName.indexOf('数据明细底表') === -1) {
+      var why = actualName.indexOf('销售订单') !== -1
+        ? '当前链接指向的工作表「' + actualName + '」是销售订单表：订单量不等于出货量，且同一订单可能在出货明细中再次出现，不能与出货表简单相加，否则会重复统计。'
+        : '当前链接指向的工作表「' + actualName + '」不是 ToB 出货分析所需的明细底表。';
+      throw new Error(why + '请把链接中的 sheet= 改为 12RCEL（工作表「2026数据明细底表」）后重新同步：该表包含 2025–2026 年出货明细，系统会自动读取全部有效行，并一并读取客户性质、国家等主数据。');
+    }
+    var detailName = actualName || '2026数据明细底表';
     var map = {};
     map[detailName] = { name: detailName, state: 'visible', rows: matrixToRows(payload.matrix) };
     (payload.masterSheets || []).forEach(function (m) {
@@ -5325,7 +5331,7 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
       : (FCFG.lastStatus === 'error' ? '<span class="tone-red">上次同步失败：' + esc(FCFG.lastError || '—') + '</span>'
         : '<span>尚未同步。先启动本地连接器并点击「测试连接」，再点击「同步飞书数据」。默认已填入指定的 12RCEL 明细表链接。</span>');
     var feishuHtml =
-      '<section class="src-card src-feishu-card" id="src-feishu-card"><div class="src-card-head"><div><div class="tob-kicker">FEISHU · 飞书电子表格只读接入</div><h2>接入飞书 ToB 明细表</h2><p>本机连接器用飞书应用凭据<strong>只读</strong>拉取指定子表，再由本页规则引擎按同一口径清洗、去重和分析。应用密钥留在连接器进程，不进入浏览器、也不写入本站静态文件。</p></div><span class="src-card-badge">本地连接器 · 只读</span></div>' +
+      '<section class="src-card src-feishu-card" id="src-feishu-card"><div class="src-card-head"><div><div class="tob-kicker">FEISHU · 飞书电子表格只读接入</div><h2>接入飞书 ToB 明细表</h2><p>本机连接器用飞书应用凭据<strong>只读</strong>拉取指定子表，再由本页规则引擎按同一口径清洗、去重和分析。应用密钥留在连接器进程，不进入浏览器、也不写入本站静态文件。分析口径只读取所选「数据明细底表」及客户主数据，不把销售订单、周报、MSRP 等不同口径的表混在一起。</p></div><span class="src-card-badge">本地连接器 · 只读</span></div>' +
       '<div class="src-form-row src-feishu-fields"><div class="src-field"><label for="src-feishu-url">飞书电子表格链接 <small>须为官方域名并带 ?sheet=子表 ID；默认已填 12RCEL 明细表</small></label><input id="src-feishu-url" type="url" inputmode="url" spellcheck="false" placeholder="https://…feishu.cn/wiki/…?sheet=12RCEL" value="' + escAttr(feishuUrlVal) + '"></div>' +
       '<div class="src-field"><label for="src-feishu-gateway">本地连接器地址 <small>默认只监听本机回环地址，不暴露到公网</small></label><input id="src-feishu-gateway" type="url" inputmode="url" spellcheck="false" placeholder="http://127.0.0.1:8787" value="' + escAttr(feishuGwVal) + '"></div></div>' +
       '<div class="src-ep-actions src-feishu-actions no-print"><button type="button" class="btn btn--ghost btn--sm" data-action="src-feishu-health">测试连接器</button><button type="button" class="btn btn--accent btn--sm" data-action="src-feishu-sync">' + ICON.play + ' 同步飞书数据</button></div>' +
