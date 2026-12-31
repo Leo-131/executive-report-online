@@ -5172,7 +5172,7 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
       if (location.protocol === 'file:') extra = '直接双击本地 HTML 时浏览器会拦截跨域读取；请改用连接器提供的 http://127.0.0.1:8787/ 打开系统（或使用在线版）。';
       else if (location.protocol === 'https:' && g.protocol === 'http:' && !/^(localhost|127\.0\.0\.1)$/i.test(g.hostname)) extra = '当前页面为 HTTPS，只允许访问 HTTPS 或本机回环地址连接器。';
     } catch (e) { /* ignore */ }
-    return '无法连接本地飞书连接器。' + (extra || '请确认已在本机项目目录运行 npm run feishu:gateway（保持终端开启），且连接器地址正确。');
+    return '无法连接本地飞书连接器。' + (extra || '请先在运行同步的这台电脑双击桌面「经营分析-启动飞书同步」快捷方式（或项目目录的「启动飞书同步.cmd」），它会自动启动连接器并打开数据源页面；也可以在本机项目目录运行 npm run feishu:gateway。若浏览器提示访问本机网络，请选择允许，然后重新点击「同步飞书数据」。');
   }
   function setFeishuStatus(html) { var el = document.getElementById('src-feishu-status'); if (el) el.innerHTML = html; }
   function readFeishuCfg() {
@@ -5336,7 +5336,7 @@ window.TOBAnalyzer = { normalizeWorkbook: tobNormalizeWorkbook, analyze: tobAnal
       '<div class="src-field"><label for="src-feishu-gateway">本地连接器地址 <small>默认只监听本机回环地址，不暴露到公网</small></label><input id="src-feishu-gateway" type="url" inputmode="url" spellcheck="false" placeholder="http://127.0.0.1:8787" value="' + escAttr(feishuGwVal) + '"></div></div>' +
       '<div class="src-ep-actions src-feishu-actions no-print"><button type="button" class="btn btn--ghost btn--sm" data-action="src-feishu-health">测试连接器</button><button type="button" class="btn btn--accent btn--sm" data-action="src-feishu-sync">' + ICON.play + ' 同步飞书数据</button></div>' +
       '<div class="src-ep-status" id="src-feishu-status" role="status">' + feishuStatus + '</div>' +
-      '<div class="src-cors src-feishu-help"><b>首次使用：</b>在项目目录运行 <code>npm run feishu:gateway</code> 启动本机连接器（默认凭据路径为飞书技能配置，也可用环境变量 <code>FEISHU_APP_ID</code> / <code>FEISHU_APP_SECRET</code> 或 <code>--config</code> 指定）。然后打开 <a href="http://127.0.0.1:8787/" target="_blank" rel="noopener">http://127.0.0.1:8787/</a> 使用本地完整版，或留在当前在线版页面点击同步（需浏览器允许 HTTPS 页面访问本机回环地址）。同步后数据保存在当前浏览器本机；关闭连接器不影响已有快照。</div></section>';
+      '<div class="src-cors src-feishu-help"><b>首次使用：</b>Windows 本机可直接双击桌面「经营分析-启动飞书同步」快捷方式（或项目目录「启动飞书同步.cmd」），自动启动连接器并打开本页；也可以在项目目录运行 <code>npm run feishu:gateway</code> 启动本机连接器（默认凭据路径为飞书技能配置，也可用环境变量 <code>FEISHU_APP_ID</code> / <code>FEISHU_APP_SECRET</code> 或 <code>--config</code> 指定）。然后打开 <a href="http://127.0.0.1:8787/" target="_blank" rel="noopener">http://127.0.0.1:8787/</a> 使用本地完整版，或留在当前在线版页面点击同步（需浏览器允许 HTTPS 页面访问本机回环地址）。同步后数据保存在当前浏览器本机；关闭连接器不影响已有快照。</div></section>';
     var formats =
       '<section class="src-section"><div class="tob-sec-head"><div class="tob-sec-title"><div class="tob-kicker">SUPPORTED PAYLOADS · 数据格式</div><h2>四类载荷，接入后自动识别</h2><p>上传或接口返回的数据不需要手工改列名；常见英文列名会自动映射到分析口径。无法识别的字段会保留并显示在审计中，不会编造数值。</p></div></div>' +
       '<div class="src-format-grid">' +
